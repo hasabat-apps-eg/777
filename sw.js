@@ -1,5 +1,5 @@
 /* حسابات جزاره الإمبراطور - service worker (offline shell) */
-const CACHE = 'hallaaq-v2';
+const CACHE = 'hallaaq-v3';
 const ASSETS = [
   './',
   './index.html',
