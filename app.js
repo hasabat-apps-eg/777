@@ -146,6 +146,11 @@
     $('#home-wages').textContent = money(wages);
     $('#home-fixed').textContent = money(rent + wages);
     var owing = owingParties();
+    $('#home-bal-credit-out').textContent = money(debtsTotalOut());
+    var cs = cashSummary();
+    var cashEl = $('#home-bal-cash');
+    cashEl.textContent = money(cs.net);
+    cashEl.className = cs.net < 0 ? 'neg' : '';
     $('#home-debt-out').textContent = money(debtsTotalOut());
     $('#home-debt-count').textContent = owing.length + ' عميل';
     var todayOps = allOps().filter(function (x) { return x.e.date === today(); }).slice(0, 6);
@@ -492,6 +497,18 @@
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
   }
   function debtsTotalOut() { return Math.round(sum(owingParties(), function (p) { return p.balance; }) * 100) / 100; }
+
+  /* ---------------- الكاش في الإيد (من أول يوم) ---------------- */
+  function cashSummary() {
+    var cashIn = 0, cashOut = 0;
+    state.income.forEach(function (e) {
+      if (e.credit) { if (e.settled) cashIn += Number(e.total) || 0; }
+      else cashIn += Number(e.total) || 0;
+    });
+    (state.payments || []).forEach(function (pm) { cashIn += Number(pm.amount) || 0; });
+    state.expenses.forEach(function (e) { cashOut += Number(e.amount) || 0; });
+    return { cashIn: cashIn, cashOut: cashOut, net: Math.round((cashIn - cashOut) * 100) / 100 };
+  }
   function partyLines(p) {
     var lines = [];
     p.entries.forEach(function (e) {
