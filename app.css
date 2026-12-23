@@ -385,3 +385,25 @@ main { padding: 16px 14px 8px; max-width: 640px; margin: 0 auto; }
   .stmt-actions { display: none !important; }
   #stmt-card { box-shadow: none; border-color: #ccc; }
 }
+
+/* ---------------- إقفال الشيت والشيتات المقفولة ---------------- */
+.sheet-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
+.sheet-strip b { color: var(--navy); font-size: 12.5px; font-weight: 700; }
+.sheet-strip .link-btn { font-size: 12px; }
+.sheet-list { display: flex; flex-direction: column; gap: 2px; }
+.sheet-row { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid #F1EADD; cursor: pointer; }
+.sheet-row:last-child { border-bottom: 0; }
+.sheet-row-main { flex: 1 1 auto; min-width: 0; }
+.sheet-row-name { font-size: 14.5px; font-weight: 700; color: var(--navy); }
+.sheet-row-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.sheet-row-net { font-size: 15px; font-weight: 700; color: var(--navy); direction: ltr; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet-row-net.neg { color: var(--red); }
+.close-warn { margin-top: 12px; padding: 11px 13px; border-radius: 14px; background: #FFF4D9; border: 1px solid #EAD08C; color: var(--navy); font-size: 12.5px; font-weight: 700; line-height: 1.6; }
+.sheet-note { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.6; }
+.cash-row b.neg { color: var(--red); }
+.ro-tot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.op-ro { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #F1EADD; }
+.op-ro:last-child { border-bottom: 0; }
+.op-txt { flex: 1 1 auto; min-width: 0; }
+.ro-sub { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; }
+.ro-sub:first-child { margin-top: 0; }

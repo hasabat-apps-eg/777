@@ -13,7 +13,7 @@
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
   /* ---------------- state ---------------- */
-  function blank() { return { income: [], expenses: [], types: DEFAULT_TYPES.slice(), seq: 1, payments: [] }; }
+  function blank() { return { income: [], expenses: [], types: DEFAULT_TYPES.slice(), seq: 1, payments: [], sheet: { name: '', start: '' } }; }
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
@@ -25,6 +25,7 @@
       s.types = Array.isArray(s.types) && s.types.length ? s.types : DEFAULT_TYPES.slice();
       s.seq = typeof s.seq === 'number' ? s.seq : 1;
       s.payments = Array.isArray(s.payments) ? s.payments : [];
+      s.sheet = (s.sheet && typeof s.sheet === 'object') ? s.sheet : {};
       return s;
     } catch (e) { return blank(); }
   }
@@ -85,7 +86,7 @@
   }
 
   /* ---------------- nav ---------------- */
-  var VIEWS = ['home', 'ops', 'reports', 'more', 'debt', 'statement'];
+  var VIEWS = ['home', 'ops', 'reports', 'more', 'debt', 'statement', 'sheets', 'sheetview'];
   function show(v) {
     if (VIEWS.indexOf(v) === -1) v = 'home';
     VIEWS.forEach(function (x) { var el = document.getElementById('view-' + x); if (el) el.hidden = (x !== v); });
@@ -426,7 +427,7 @@
   }
   function backup() {
     var name = 'hasabat-777-' + today() + '.json';
-    download(name, JSON.stringify({ app: 'hasabat-777', version: 1, exported_at: new Date().toISOString(), data: state }, null, 2), 'application/json');
+    download(name, JSON.stringify({ app: 'hasabat-777', version: 2, exported_at: new Date().toISOString(), data: state, closed: closedSheets }, null, 2), 'application/json');
     var m = readMeta(); m.lastBackup = today(); writeMeta(m);
     renderMore();
     toast('النسخة اتحمّلت: ' + name);
@@ -439,9 +440,12 @@
         var d = p && p.data ? p.data : p;
         if (!d || !Array.isArray(d.income) || !Array.isArray(d.expenses)) throw new Error('bad');
         var cnt = d.income.length + d.expenses.length;
-        if (!window.confirm('هيتم استبدال كل البيانات اللي على الموبايل بالنسخة دي (' + cnt + ' عملية). نكمل؟')) return;
-        state = { income: d.income, expenses: d.expenses, types: Array.isArray(d.types) && d.types.length ? d.types : DEFAULT_TYPES.slice(), seq: d.seq || 1, lastPrice: d.lastPrice, payments: Array.isArray(d.payments) ? d.payments : [] };
+        var closed = Array.isArray(p && p.closed) ? p.closed.filter(function (x) { return x && typeof x === 'object' && x.id; }) : null;
+        var ccnt = closed ? (' و' + closed.length + ' شيت مقفول') : '';
+        if (!window.confirm('هيتم استبدال كل البيانات اللي على الموبايل بالنسخة دي (' + cnt + ' عملية' + ccnt + '). نكمل؟')) return;
+        state = { income: d.income, expenses: d.expenses, types: Array.isArray(d.types) && d.types.length ? d.types : DEFAULT_TYPES.slice(), seq: d.seq || 1, lastPrice: d.lastPrice, payments: Array.isArray(d.payments) ? d.payments : [], sheet: (d.sheet && typeof d.sheet === 'object') ? d.sheet : {} };
         save();
+        if (closed) { closedSheets = closed; writeClosed(); }
         var mm = readMeta(); mm.lastRestore = today(); writeMeta(mm);
         render(); toast('البيانات رجعت من النسخة');
       } catch (e) { window.alert('الملف مش مقروء.'); }
@@ -662,9 +666,246 @@
 
   function renderDebt() { renderDebtOut(); }
 
+
+  /* ---------------- إقفال الشيت والشيتات المقفولة ---------------- */
+  var CLOSED_KEY = 'hasabat_hallaaq_closed_v1';
+  var closedSheets = readClosed();
+  var openSheetId = '';
+
+  function readClosed() {
+    try {
+      var raw = localStorage.getItem(CLOSED_KEY);
+      if (!raw) return [];
+      var a = JSON.parse(raw);
+      if (!Array.isArray(a)) return [];
+      return a.filter(function (x) { return x && typeof x === 'object' && x.id; });
+    } catch (e) { return []; }
+  }
+  function writeClosed() {
+    try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closedSheets)); }
+    catch (e) { toast('مش قادر يحفظ الشيت المقفول، المساحة مليانة'); }
+  }
+  function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  function firstOpDate() {
+    var ops = allOps();
+    return ops.length ? ops[ops.length - 1].e.date : '';
+  }
+  function sheetStart() {
+    if (state.sheet && state.sheet.start) return state.sheet.start;
+    return firstOpDate() || today();
+  }
+  function sheetCounts() {
+    return { income: state.income.length, expenses: state.expenses.length, payments: (state.payments || []).length };
+  }
+  function liveTotals() {
+    var inc = r2(sum(state.income, function (e) { return e.total; }));
+    var exp = r2(sum(state.expenses, function (e) { return e.amount; }));
+    var t = {
+      income: inc,
+      exp: exp,
+      heads: sum(state.income, function (e) { return e.heads || 0; }),
+      creditOut: debtsTotalOut(),
+      cash: cashSummary().net
+    };
+    t.net = r2(inc - exp);
+    return t;
+  }
+  function partiesSnap() {
+    return buildParties().filter(function (p) { return p.credit > 0 || p.paid > 0; })
+      .map(function (p) { return { name: p.name, credit: p.credit, paid: p.paid, balance: p.balance }; });
+  }
+  function findClosed(id) {
+    for (var i = 0; i < closedSheets.length; i++) if (closedSheets[i].id === id) return closedSheets[i];
+    return null;
+  }
+
+  function openCloseSheet() {
+    var c = sheetCounts();
+    if (!(c.income + c.expenses)) { toast('الشيت فاضي، مفيش حاجة تتقفل'); return; }
+    var t = liveTotals();
+    $('#close-name').value = (state.sheet && state.sheet.name) || ('شيت ' + (closedSheets.length + 1));
+    $('#close-from').textContent = dmy(sheetStart());
+    $('#close-to').textContent = dmy(today());
+    $('#close-income').textContent = money(t.income);
+    $('#close-exp').textContent = money(t.exp);
+    $('#close-credit-out').textContent = money(t.creditOut);
+    $('#close-net').textContent = money(t.net);
+    $('#close-cash').textContent = money(t.cash);
+    var warn = $('#close-warn');
+    if (t.creditOut > 0.004) {
+      warn.hidden = false;
+      warn.innerHTML = 'فيه آجل لسه مفتوح عند العملاء: ' + money(t.creditOut) +
+        '. لما تقفل الشيت الحسابات دي بتتقفل معاه، وتفضل مقروءة جوه الشيت المقفول، والشيت الجديد بيبدأ من غيرها.';
+    } else { warn.hidden = true; }
+    $('#close-error').hidden = true;
+    $('#close-backdrop').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeCloseSheet() {
+    $('#close-backdrop').hidden = true;
+    document.body.style.overflow = '';
+  }
+  function confirmCloseSheet() {
+    var c = sheetCounts();
+    if (!(c.income + c.expenses)) { closeCloseSheet(); toast('الشيت فاضي، مفيش حاجة تتقفل'); return; }
+    var t = liveTotals();
+    var name = ($('#close-name').value || '').trim() || ('شيت ' + (closedSheets.length + 1));
+    var rec = {
+      id: 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1000),
+      name: name,
+      from: sheetStart(),
+      to: today(),
+      closed_at: new Date().toISOString(),
+      totals: t,
+      counts: c,
+      debts: { out: partiesSnap() },
+      data: {
+        income: state.income.slice(),
+        expenses: state.expenses.slice(),
+        payments: (state.payments || []).slice(),
+        types: state.types.slice()
+      }
+    };
+    closedSheets.unshift(rec);
+    writeClosed();
+    state = blank();
+    state.sheet = { name: '', start: today() };
+    save();
+    closeCloseSheet();
+    render();
+    openSheetRecord(rec.id);
+    toast('الشيت اتقفل واتحفظ');
+  }
+
+  function renderSheets() {
+    var cur = $('#sheets-current');
+    if (!cur) return;
+    var c = sheetCounts();
+    var n = c.income + c.expenses;
+    var t = liveTotals();
+    $('#sheets-current-count').textContent = n ? (n + ' عملية') : 'لسه مفيش عمليات';
+    $('#sheets-current-from').textContent = dmy(sheetStart());
+    $('#sheets-current-income').textContent = money(t.income);
+    $('#sheets-current-exp').textContent = money(t.exp);
+    $('#sheets-current-heads').textContent = t.heads;
+    var netEl = $('#sheets-current-net');
+    netEl.textContent = money(t.net);
+    netEl.className = t.net < 0 ? 'neg' : '';
+    $('#sheets-list').innerHTML = closedSheets.length ? closedSheets.map(sheetRow).join('')
+      : '<div class="empty">مفيش شيتات مقفولة لسه. لما تقفل شيت، هتلاقيه هنا بأرقامه.</div>';
+    var mc = $('#more-sheets-count');
+    if (mc) mc.textContent = closedSheets.length ? (closedSheets.length + ' شيت') : 'لسه مفيش';
+    var hf = $('#home-sheet-from');
+    if (hf) hf.textContent = dmy(sheetStart());
+  }
+  function sheetRow(s) {
+    var t = s.totals || {};
+    var net = Number(t.net) || 0;
+    return '<div class="sheet-row" data-sheet="' + esc(s.id) + '" role="button" tabindex="0">' +
+      '<div class="sheet-row-main">' +
+        '<div class="sheet-row-name">' + esc(s.name || 'شيت') + '</div>' +
+        '<div class="sheet-row-sub">من ' + dmy(s.from) + ' إلى ' + dmy(s.to) + '</div>' +
+      '</div>' +
+      '<div class="sheet-row-net' + (net < 0 ? ' neg' : '') + '">' + money(net) + '</div>' +
+      '</div>';
+  }
+
+  function openSheetRecord(id) { openSheetId = id; show('sheetview'); }
+
+  function totalsHtml(t) {
+    var rows = [
+      ['دخل الشيت', t.income], ['مصاريف الشيت', t.exp], ['عدد الحلاقات', t.heads],
+      ['آجل عند العملاء', t.creditOut], ['صافي الكاش', t.cash]
+    ];
+    return '<div class="card"><div class="card-head"><h2>أرقام الشيت</h2></div><div class="ro-tot">' +
+      rows.map(function (r) { return '<div class="mini"><span>' + r[0] + '</span><b>' + money(r[1]) + '</b></div>'; }).join('') +
+      '<div class="mini profit"><span>صافي الرصيد</span><b>' + money(t.net) + '</b></div>' +
+      '</div></div>';
+  }
+  function recordOps(s) {
+    var d = s.data || {};
+    var out = [];
+    ['income', 'expenses'].forEach(function (k) {
+      (Array.isArray(d[k]) ? d[k] : []).forEach(function (e) { out.push({ kind: k, e: e }); });
+    });
+    out.sort(function (a, b) {
+      if (a.e.date === b.e.date) return String(a.e.id) < String(b.e.id) ? 1 : -1;
+      return a.e.date < b.e.date ? 1 : -1;
+    });
+    return out;
+  }
+  function sheetOpRow(item) {
+    var k = item.kind, e = item.e, isIncome = k === 'income';
+    var name = isIncome ? (e.heads ? e.heads + ' حلاقة' : 'دخل') : e.type;
+    var sub = dmy(e.date);
+    if (isIncome && e.heads) sub += ' · ' + e.heads + ' × ' + money(e.price);
+    if (!isIncome && e.monthly) sub += ' · شهري';
+    if (e.note) sub += ' · ' + esc(e.note);
+    return '<div class="op-ro">' +
+      '<div class="op-ico ' + (isIncome ? 'sales' : 'expenses') + '">' + (isIncome ? '↑' : '↓') + '</div>' +
+      '<div class="op-txt"><div class="op-name">' + esc(name) + (isIncome && e.credit ? '<span class="tag credit">آجل</span>' : '') + '</div>' +
+      '<div class="op-sub">' + sub + '</div></div>' +
+      '<div class="op-amt ' + (isIncome ? 'in' : 'out') + '">' + (isIncome ? '+' : '−') + money(isIncome ? e.total : e.amount) + '</div>' +
+      '</div>';
+  }
+  function debtsHtml(s) {
+    var d = s.debts || {};
+    var o = (Array.isArray(d.out) ? d.out : []).filter(function (p) { return p.balance > 0.004; });
+    if (!o.length) {
+      return '<div class="card"><div class="card-head"><h2>الآجل وقت الإقفال</h2></div>' +
+        '<p class="panel-note" style="margin:0">مفيش آجل مفتوح وقت الإقفال. تمام.</p></div>';
+    }
+    return '<div class="card"><div class="card-head"><h2>الآجل وقت الإقفال</h2></div>' +
+      '<div class="ro-sub">ليك عند الناس</div>' +
+      o.map(function (p) {
+        return '<div class="party-row">' +
+          '<div class="op-txt"><div class="party-name">' + esc(p.name) + '</div>' +
+          '<div class="party-sub">آجل ' + money(p.credit) + ' · مدفوع ' + money(p.paid) + '</div></div>' +
+          '<div class="party-amt">' + money(p.balance) + '</div></div>';
+      }).join('') + '</div>';
+  }
+  function renderSheetView() {
+    var box = $('#sheetview-body');
+    if (!box) return;
+    var s = findClosed(openSheetId);
+    if (!s) {
+      $('#sheetview-title').textContent = 'شيت مقفول';
+      box.innerHTML = '<div class="card"><div class="empty">مفيش بيانات للشيت ده.</div></div>';
+      return;
+    }
+    var t = s.totals || {}, c = s.counts || {};
+    var cnt = (c.income || 0) + (c.expenses || 0);
+    $('#sheetview-title').textContent = s.name || 'شيت مقفول';
+    var head = '<div class="card">' +
+      '<div class="card-head"><h2>' + esc(s.name || 'شيت') + '</h2><span class="pill">مقفول</span></div>' +
+      '<div class="balance-sub">من ' + dmy(s.from) + ' إلى ' + dmy(s.to) + ' · ' + cnt + ' عملية</div>' +
+      '<div class="cash-row"><span>صافي الرصيد</span><b class="' + ((Number(t.net) || 0) < 0 ? 'neg' : '') + '">' + money(t.net) + '</b></div>' +
+      '<p class="sheet-note">الشيت ده مقفول ومحفوظ. أرقامه مش بتتغير ومش بتأثر على الشيت الحالي.</p>' +
+      '</div>';
+    var ops = recordOps(s);
+    var opsHtml = '<div class="card"><div class="card-head"><h2>عمليات الشيت</h2></div>' +
+      (ops.length ? ops.map(sheetOpRow).join('') : '<div class="empty">مفيش عمليات.</div>') + '</div>';
+    box.innerHTML = head + totalsHtml(t) + opsHtml + debtsHtml(s);
+  }
+
+  function bindSheets() {
+    document.addEventListener('click', function (ev) {
+      var op = ev.target.closest('[data-sheet]');
+      if (op) { openSheetRecord(op.getAttribute('data-sheet')); return; }
+      if (ev.target.closest('#btn-close-sheet')) { openCloseSheet(); return; }
+      if (ev.target.closest('#btn-close-confirm')) { confirmCloseSheet(); return; }
+      if (ev.target.closest('#btn-close-cancel') || ev.target.closest('#close-x')) { closeCloseSheet(); return; }
+      if (ev.target.closest('#sheetview-back')) { show('sheets'); return; }
+      if (ev.target.closest('#sheetview-home')) { show('home'); return; }
+    });
+    var bd = $('#close-backdrop');
+    if (bd) bd.addEventListener('click', function (ev) { if (ev.target === this) closeCloseSheet(); });
+  }
+
   /* ---------------- render ---------------- */
   function render() {
     renderHome(); renderOps(); renderReports(); renderMore(); renderDebt();
+    renderSheets(); renderSheetView();
     $('#f-type-exp').innerHTML = state.types.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
     $('#quick-prices').innerHTML = QUICK_PRICES.map(function (p) { return '<button type="button" class="qp" data-price="' + p + '">' + p + '</button>'; }).join('');
   }
@@ -726,7 +967,7 @@
       if (ev.target.id === 'btn-backup' || ev.target.id === 'btn-backup-now') { backup(); return; }
       if (ev.target.id === 'btn-restore') { $('#file-restore').click(); return; }
       if (ev.target.id === 'btn-wipe') {
-        if (window.confirm('هيتم مسح كل البيانات نهائيًا. متأكد؟')) { state = blank(); save(); render(); openPanel('backup'); toast('اتمسح كله'); }
+        if (window.confirm('هيتم مسح كل البيانات نهائيًا، والشيتات المقفولة كمان. متأكد؟')) { state = blank(); save(); closedSheets = []; writeClosed(); render(); openPanel('backup'); toast('اتمسح كله'); }
         return;
       }
     });
@@ -792,6 +1033,7 @@
   }
 
   bindDebts();
+  bindSheets();
   bind();
   render();
   show('home');

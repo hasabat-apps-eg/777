@@ -69,6 +69,10 @@
       </div>
       <div class="cash-row"><span>صافي الكاش في الإيد</span><b id="home-bal-cash">0.00</b></div>
       <div class="balance-sub cash-note">الآجل والكاش من أول يوم · الكاش = اللي حصّلته ناقص اللي دفعته</div>
+      <div class="sheet-strip">
+        <span>الشيت الحالي من <b id="home-sheet-from">—</b></span>
+        <button class="link-btn" data-goto="sheets">الشيتات ‹</button>
+      </div>
     </div>
 
     <div class="action-row two">
@@ -244,12 +248,52 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
         <span>النسخ الاحتياطي</span><em id="more-backup-status">—</em>
       </button>
+      <button class="menu-row" data-goto="sheets">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v14H4z"/><path d="M4 9h16M9 5v14"/></svg>
+        <span>الشيتات المقفولة</span><em id="more-sheets-count">لسه مفيش</em>
+      </button>
       <button class="menu-row" data-more="about">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
         <span>عن التطبيق</span>
       </button>
     </div>
     <div class="card" id="more-panel" hidden></div>
+  </section>
+
+  <!-- ================= الشيتات ================= -->
+  <section class="view" id="view-sheets" hidden>
+    <div class="view-head">
+      <h1>الشيتات</h1>
+      <button class="link-btn" data-goto="more">‹ المزيد</button>
+    </div>
+    <div class="card" id="sheets-current">
+      <div class="card-head"><h2>الشيت الحالي</h2><span class="pill" id="sheets-current-count">—</span></div>
+      <div class="balance-sub">من <b id="sheets-current-from">—</b> لحد النهارده</div>
+      <div class="grid3" style="margin-top:10px">
+        <div class="mini"><span>دخل</span><b id="sheets-current-income">0.00</b></div>
+        <div class="mini"><span>مصاريف</span><b id="sheets-current-exp">0.00</b></div>
+        <div class="mini"><span>حلاقات</span><b id="sheets-current-heads">0</b></div>
+      </div>
+      <div class="cash-row"><span>صافي الرصيد</span><b id="sheets-current-net">0.00</b></div>
+      <button class="btn btn-primary" id="btn-close-sheet" style="width:100%;margin-top:12px">إقفال الشيت وبدء شيت جديد</button>
+      <p class="sheet-note">الإقفال بيحفظ الشيت بأرقامه وعملياته في «الشيتات المقفولة»، وبعدها بيبدأ شيت جديد فاضي بكل العدادات من صفر.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>الشيتات المقفولة</h2></div>
+      <div id="sheets-list" class="sheet-list"></div>
+    </div>
+  </section>
+
+  <!-- ================= شيت مقفول ================= -->
+  <section class="view" id="view-sheetview" hidden>
+    <div class="view-head">
+      <h1 id="sheetview-title">شيت مقفول</h1>
+      <button class="link-btn" id="sheetview-back">‹ رجوع</button>
+    </div>
+    <div id="sheetview-body"></div>
+    <div class="report-actions">
+      <button class="btn btn-primary" id="sheetview-home">تمام · الرئيسية</button>
+    </div>
   </section>
 
 </main>
@@ -381,6 +425,34 @@
       <button type="button" class="btn btn-ghost" id="pay-cancel">إلغاء</button>
     </div>
   </form>
+</div>
+
+<!-- ============ sheet: إقفال الشيت ============ -->
+<div class="sheet-backdrop" id="close-backdrop" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <h3>إقفال الشيت</h3>
+      <button type="button" class="icon-btn" id="close-x" aria-label="قفل">×</button>
+    </div>
+    <div class="sheet-body">
+      <label class="field"><span>اسم الشيت</span><input type="text" id="close-name" placeholder="شيت 1" autocomplete="off"></label>
+      <p class="panel-note" style="margin:0 0 10px">من <b id="close-from">—</b> إلى <b id="close-to">—</b></p>
+      <div class="stmt-totals">
+        <div class="mini"><span>دخل</span><b id="close-income">0.00</b></div>
+        <div class="mini"><span>مصاريف</span><b id="close-exp">0.00</b></div>
+        <div class="mini"><span>آجل عند العملاء</span><b id="close-credit-out">0.00</b></div>
+      </div>
+      <div class="cash-row"><span>صافي الرصيد</span><b id="close-net">0.00</b></div>
+      <div class="cash-row"><span>صافي الكاش</span><b id="close-cash">0.00</b></div>
+      <div class="close-warn" id="close-warn" hidden></div>
+      <div class="form-error" id="close-error" hidden></div>
+      <p class="sheet-note">بعد الإقفال بيبدأ شيت جديد فاضي، وكل عدادات الشيت الجديد بتبدأ من صفر.</p>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn btn-primary" id="btn-close-confirm">اقفل وابدأ شيت جديد</button>
+      <button type="button" class="btn btn-ghost" id="btn-close-cancel">إلغاء</button>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
